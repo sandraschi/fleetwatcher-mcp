@@ -1,0 +1,13 @@
+set windows-shell := ["powershell.exe", "-NoProfile", "-Command"]
+
+serve:
+    uv run python -m fleetwatcher_mcp.server
+
+lint:
+    uv run ruff check src/
+
+fmt:
+    uv run ruff format src/
+
+test:
+    uv run pytest tests/ -v

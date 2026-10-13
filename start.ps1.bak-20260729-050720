@@ -1,0 +1,56 @@
+﻿param([switch]$BackendOnly, [switch]$NoBrowser)
+
+$ErrorActionPreference = "Stop"
+$ScriptRoot = Split-Path -Parent $PSCommandPath
+$BackendPort = 10918
+$FrontendPort = 10919
+
+Write-Host "=== fleetwatcher-mcp ===" -ForegroundColor Cyan
+
+# Kill zombies
+Get-NetTCPConnection -LocalPort $BackendPort -ErrorAction SilentlyContinue |
+    ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
+Get-NetTCPConnection -LocalPort $FrontendPort -ErrorAction SilentlyContinue |
+    ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
+
+# Start backend
+$env:FLEETWATCHER_PORT = "$BackendPort"
+$env:FLEETWATCHER_HOST = "127.0.0.1"
+$BackendJob = Start-Job -Name "fleetwatcher-backend" -ScriptBlock {
+    param($Root)
+    Set-Location $Root
+    uv run python -m fleetwatcher_mcp.server
+} -ArgumentList $ScriptRoot
+
+Write-Host "  Backend starting on port $BackendPort..." -ForegroundColor Yellow
+
+# Poll health
+for ($i = 0; $i -lt 30; $i++) {
+    try {
+        $r = Invoke-WebRequest -Uri "http://127.0.0.1:${BackendPort}/health" -TimeoutSec 2 -UseBasicParsing -ErrorAction SilentlyContinue
+        if ($r.StatusCode -eq 200) { Write-Host "  Backend ready ✓" -ForegroundColor Green; break }
+    } catch {}
+    Start-Sleep 1
+}
+
+if ($BackendOnly) {
+    Write-Host "  Backend running. Dashboard not started (--BackendOnly)." -ForegroundColor Yellow
+    Wait-Job $BackendJob | Out-Null
+    return
+}
+
+# Start frontend
+$WebRoot = Join-Path $ScriptRoot "webapp"
+if (Test-Path "$WebRoot\package.json") {
+    Start-Process -NoNewWindow -FilePath "npx" -ArgumentList "vite --port $FrontendPort --host" -WorkingDirectory $WebRoot
+    Start-Sleep 3
+    if (-not $NoBrowser) {
+        Start-Process "http://127.0.0.1:${FrontendPort}"
+    }
+    Write-Host "  Dashboard at http://127.0.0.1:${FrontendPort}" -ForegroundColor Green
+} else {
+    Write-Host "  No webapp found - backend only." -ForegroundColor Yellow
+}
+
+Write-Host "=== fleetwatcher running ===" -ForegroundColor Cyan
+Wait-Job $BackendJob | Out-Null
