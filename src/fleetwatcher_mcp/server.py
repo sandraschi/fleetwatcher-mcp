@@ -154,11 +154,7 @@ def main():
     import sys
 
     argv = sys.argv[1:]
-    port = (
-        os.environ.get("FLEETWATCHER_PORT")
-        or os.environ.get("PORT")
-        or os.environ.get("WEB_PORT")
-    )
+    port = os.environ.get("FLEETWATCHER_PORT") or os.environ.get("PORT") or os.environ.get("WEB_PORT")
     if "--port" in argv:
         try:
             port = argv[argv.index("--port") + 1]
@@ -181,7 +177,14 @@ def main():
         app = mcp.http_app()
         app.add_middleware(
             CORSMiddleware,
-            allow_origins=["*"],
+            allow_origins=[
+                "http://127.0.0.1:10919",
+                "http://localhost:10919",
+                "tauri://localhost",
+                "http://tauri.localhost",
+                "https://tauri.localhost",
+            ],
+            allow_credentials=True,
             allow_methods=["*"],
             allow_headers=["*"],
             expose_headers=["Mcp-Session-Id"],
